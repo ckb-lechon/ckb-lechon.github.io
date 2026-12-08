@@ -54,6 +54,12 @@ service cloud.firestore {
     function allowsDecimalQuantity(orderName) {
       return orderName in ['Lechon Kinilo', 'Karne Kinilo'];
     }
+    function minimumPickupDate() {
+      let minimumDate = request.time + duration.value(8, 'h') + duration.value(3, 'd');
+      return string(minimumDate.year()) + '-'
+        + (minimumDate.month() < 10 ? '0' : '') + string(minimumDate.month()) + '-'
+        + (minimumDate.day() < 10 ? '0' : '') + string(minimumDate.day());
+    }
     function validStockDeduction(productId) {
       let orderId = request.resource.data.get('lastStockOrderId', '');
       let stock = resource.data.get('stock', -1);
@@ -123,6 +129,7 @@ service cloud.firestore {
             && request.resource.data.policyAcceptedAt >= request.time.toMillis() - 300000))
         && request.resource.data.pickupDate is string
         && request.resource.data.pickupDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.pickupDate >= minimumPickupDate()
         && request.resource.data.pickupTime is string
         && request.resource.data.pickupTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
         && (product.get('saleType', 'regular') != 'promo'

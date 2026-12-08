@@ -237,6 +237,15 @@ function manilaDateKey(date: Date) {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+function addCalendarDays(dateKey: string, days: number) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+function isPickupLeadTimeEligible(pickupDate: string, orderDate: string) {
+  return Boolean(pickupDate && orderDate && pickupDate >= addCalendarDays(orderDate, 3));
+}
+
 function millisecondsUntilNextManilaMidnight(date: Date) {
   const manilaClock = new Date(date.getTime() + manilaUtcOffsetMs);
   const nextMidnight = Date.UTC(manilaClock.getUTCFullYear(), manilaClock.getUTCMonth(), manilaClock.getUTCDate() + 1);
@@ -310,6 +319,7 @@ export default function HomePage() {
   const [walkInOrderMode, setWalkInOrderMode] = useState(false);
   const [walkInCustomer, setWalkInCustomer] = useState({ name: "", address: "", phone: "" });
   const [orderPolicyConfirmationOpen, setOrderPolicyConfirmationOpen] = useState(false);
+  const [pickupLeadTimeAlertOpen, setPickupLeadTimeAlertOpen] = useState(false);
   const [rescheduleDraft, setRescheduleDraft] = useState<{ order: CustomerOrder; pickupDate: string; pickupTime: string } | null>(null);
   const [selectedOrderProduct, setSelectedOrderProduct] = useState<Product | null>(null);
   const [cancelOrderConfirmation, setCancelOrderConfirmation] = useState<CustomerOrder | null>(null);
@@ -668,6 +678,10 @@ export default function HomePage() {
 
   function requestOrderPolicyConfirmation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!isPickupLeadTimeEligible(pickupDate, today || manilaDateKey(new Date()))) {
+      setPickupLeadTimeAlertOpen(true);
+      return;
+    }
     setOrderPolicyConfirmationOpen(true);
   }
 
@@ -679,6 +693,11 @@ export default function HomePage() {
 
   async function placeOrder() {
     if (!orderProduct || !pickupDate || !pickupTime) return;
+    if (!isPickupLeadTimeEligible(pickupDate, today || manilaDateKey(new Date()))) {
+      setOrderPolicyConfirmationOpen(false);
+      setPickupLeadTimeAlertOpen(true);
+      return;
+    }
     const isAdminWalkIn = canManage && walkInOrderMode;
     const quantity = Number(orderQuantity);
     if (isAdminWalkIn && (!walkInCustomer.name.trim() || !walkInCustomer.address.trim() || !walkInCustomer.phone.trim())) {
@@ -1323,6 +1342,7 @@ export default function HomePage() {
   const orderOwnerId = currentUser?.uid ?? (demoMode === "customer" ? "demo-customer" : null);
   const myOrders = orderOwnerId ? orders.filter((order) => order.userId === orderOwnerId && order.status !== "cancelled") : [];
   const todayKey = localDateKey(new Date());
+  const earliestPickupDate = addCalendarDays(today || manilaDateKey(new Date()), 3);
   const selectedDateTotalSold = orders.reduce((total, order) => {
     if (order.status !== "delivered") return total;
     const deliveredDate = deliveredDateKey(order);
@@ -1750,6 +1770,8 @@ export default function HomePage() {
       </div>}
 
       {orderPolicyConfirmationOpen && orderProduct && <div className="overlay confirmation-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setOrderPolicyConfirmationOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape" && !busy) setOrderPolicyConfirmationOpen(false); }}><section className="dialog confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="order-policy-title" aria-describedby="order-policy-description"><span className="confirmation-icon"><CircleHelp size={21} /></span><div className="dialog-kicker">ORDERING POLICIES</div><h2 id="order-policy-title">Before you place your order.</h2><p id="order-policy-description">Please prepare the downpayment for your order. Downpayments are non-refundable once paid. You may reschedule, subject to stock availability. By selecting “I agree and place order,” you confirm that you have read and agree to these ordering policies.</p><div className="confirmation-actions"><button className="confirmation-keep" autoFocus onClick={() => setOrderPolicyConfirmationOpen(false)} disabled={busy}>Cancel</button><button className="confirmation-accept" onClick={confirmOrderPolicy} disabled={busy}>{busy ? "Placing order…" : "I agree and place order"}</button></div></section></div>}
+
+      {pickupLeadTimeAlertOpen && <div className="overlay confirmation-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setPickupLeadTimeAlertOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape") setPickupLeadTimeAlertOpen(false); }}><section className="dialog confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="pickup-lead-time-title" aria-describedby="pickup-lead-time-description"><span className="confirmation-icon"><CircleAlert size={21} /></span><div className="dialog-kicker">PICKUP DATE RULE</div><h2 id="pickup-lead-time-title">Please choose a later pickup date.</h2><p id="pickup-lead-time-description">Choose {formatDate(earliestPickupDate)} or later. We count the day you place the order as day one, so pickup must be on the fourth calendar day or later.</p><div className="confirmation-actions"><button className="confirmation-accept" autoFocus onClick={() => setPickupLeadTimeAlertOpen(false)}>Choose a later date</button></div></section></div>}
 
       {productDraft && (
         <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) { setProductDraft(null); setEditingProduct(null); } }}>
